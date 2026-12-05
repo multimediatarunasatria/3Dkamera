@@ -1,0 +1,1607 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Canon EOS 600D - Penjelajah Kamera 3D Interaktif</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Three.js & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            touch-action: none;
+            background-color: #0f172a;
+            color: #f8fafc;
+        }
+        #canvas-container {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+        /* Hotspot Pin Styling */
+        .hotspot-pin {
+            position: absolute;
+            width: 28px;
+            height: 28px;
+            margin-left: -14px;
+            margin-top: -14px;
+            border-radius: 9999px;
+            background: rgba(220, 38, 38, 0.9);
+            border: 2px solid #ffffff;
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s, opacity 0.25s;
+            z-index: 10;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .hotspot-pin::after {
+            content: '';
+            position: absolute;
+            inset: -4px;
+            border-radius: 9999px;
+            border: 2px solid rgba(239, 68, 68, 0.6);
+            animation: pulse-ring 2s infinite;
+            pointer-events: none;
+        }
+        .hotspot-pin:hover, .hotspot-pin.active {
+            transform: scale(1.28);
+            background: #2563eb;
+            z-index: 20;
+        }
+        .hotspot-pin.active::after {
+            border-color: rgba(59, 130, 246, 0.8);
+        }
+        .hotspot-pin.occluded {
+            opacity: 0.22;
+            transform: scale(0.8);
+        }
+        .hotspot-pin.occluded:hover {
+            opacity: 0.95;
+            transform: scale(1.15);
+        }
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); opacity: 0.8; }
+            70% { transform: scale(1.45); opacity: 0; }
+            100% { transform: scale(1.45); opacity: 0; }
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.4);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(100, 116, 139, 0.5);
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(148, 163, 184, 0.8);
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.82);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+    </style>
+</head>
+<body class="antialiased selection:bg-red-600 selection:text-white">
+
+    <!-- 3D Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- Hotspot Layer -->
+    <div id="hotspots-layer" class="absolute inset-0 pointer-events-none overflow-hidden z-10"></div>
+
+    <!-- Top Header Bar -->
+    <header class="fixed top-0 left-0 right-0 z-30 p-3 sm:p-4 pointer-events-none flex items-start justify-between gap-2">
+        <div class="glass-panel rounded-2xl px-4 py-2.5 pointer-events-auto shadow-xl flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-red-600 flex items-center justify-center font-bold text-white tracking-tighter text-sm shadow-inner">
+                EOS
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="text-sm sm:text-base font-bold text-white tracking-tight">Canon EOS 600D</h1>
+                    <span class="hidden sm:inline-block text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">Media Edukasi SMK</span>
+                </div>
+                <p class="text-[11px] sm:text-xs text-slate-400">Dimensi Asli 133 × 100 × 70 mm • Putar 360° & Klik Titik Bagian</p>
+            </div>
+        </div>
+
+        <!-- Top Right Action Controls -->
+        <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto flex-wrap justify-end">
+            <button id="toggle-ref-modal-btn" class="glass-panel hover:bg-slate-800/90 text-amber-300 border-amber-500/40 px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow-lg" title="Bandingkan Foto Referensi 4 Sisi Asli">
+                <i data-lucide="layout-grid" class="w-4 h-4 text-amber-400"></i>
+                <span class="hidden sm:inline">Foto Asli 4 Sisi</span>
+            </button>
+            <button id="toggle-hotspots-btn" class="glass-panel hover:bg-slate-800/90 text-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-1.5 transition shadow-lg" title="Sembunyikan/Tampilkan Titik Bagian">
+                <i data-lucide="map-pin" class="w-4 h-4 text-red-500"></i>
+                <span class="hidden md:inline">Label Titik</span>
+            </button>
+            <button id="auto-rotate-btn" class="glass-panel hover:bg-slate-800/90 text-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-1.5 transition shadow-lg" title="Putar Otomatis 360°">
+                <i data-lucide="refresh-cw" class="w-4 h-4 text-emerald-400"></i>
+                <span class="hidden md:inline">Auto 360°</span>
+            </button>
+            <button id="reset-view-btn" class="glass-panel hover:bg-slate-800/90 text-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-1.5 transition shadow-lg" title="Reset Posisi Kamera">
+                <i data-lucide="maximize-2" class="w-4 h-4 text-blue-400"></i>
+                <span class="hidden md:inline">Reset</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Modal Perbandingan Foto Asli 4 Sisi (Berdasarkan Referensi 600d-2.jpg) -->
+    <div id="ref-modal" class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md hidden items-center justify-center p-3 sm:p-6">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+                <div>
+                    <h3 class="text-sm sm:text-base font-bold text-white">Referensi Visual & Dimensi Asli Canon EOS 600D</h3>
+                    <p class="text-xs text-slate-400">Standar ukuran bodi 133 mm (L) × 100 mm (T) × 70 mm (D) dengan lensa kit EF-S 18-55mm f/3.5-5.6 IS II</p>
+                </div>
+                <button id="close-ref-modal-btn" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-4 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-4 bg-white text-slate-900">
+                <!-- Panel 1: Tampak Depan -->
+                <div class="border border-slate-200 rounded-xl p-3 flex flex-col items-center bg-slate-50">
+                    <div class="w-full flex justify-between items-center mb-2">
+                        <span class="text-xs font-bold uppercase tracking-wider text-red-600">1. Tampak Depan</span>
+                        <span class="text-[11px] font-mono font-semibold text-slate-600">133 mm × 100 mm</span>
+                    </div>
+                    <canvas id="ref-canvas-front" width="380" height="270" class="w-full h-auto rounded-lg bg-white border border-slate-200"></canvas>
+                    <p class="text-[11px] text-slate-600 mt-2 text-center">Lensa EF-S 18-55mm Ø58mm, Logo Canon, Badge EOS 600D, Grip Karet & Lampu Self-Timer</p>
+                </div>
+                <!-- Panel 2: Tampak Samping Kanan -->
+                <div class="border border-slate-200 rounded-xl p-3 flex flex-col items-center bg-slate-50">
+                    <div class="w-full flex justify-between items-center mb-2">
+                        <span class="text-xs font-bold uppercase tracking-wider text-red-600">2. Tampak Samping Kanan</span>
+                        <span class="text-[11px] font-mono font-semibold text-slate-600">Tebal Bodi 70 mm</span>
+                    </div>
+                    <canvas id="ref-canvas-right" width="380" height="270" class="w-full h-auto rounded-lg bg-white border border-slate-200"></canvas>
+                    <p class="text-[11px] text-slate-600 mt-2 text-center">Pintu Slot Kartu Memori (CARD OPEN), Tekstur Grip Kanan & Skala Fokal Lensa 18-55mm</p>
+                </div>
+                <!-- Panel 3: Tampak Belakang -->
+                <div class="border border-slate-200 rounded-xl p-3 flex flex-col items-center bg-slate-50">
+                    <div class="w-full flex justify-between items-center mb-2">
+                        <span class="text-xs font-bold uppercase tracking-wider text-red-600">3. Tampak Belakang</span>
+                        <span class="text-[11px] font-mono font-semibold text-slate-600">LCD 3.0" Vari-Angle</span>
+                    </div>
+                    <canvas id="ref-canvas-rear" width="380" height="270" class="w-full h-auto rounded-lg bg-white border border-slate-200"></canvas>
+                    <p class="text-[11px] text-slate-600 mt-2 text-center">Layar LCD (Av 1/60 F5.6 ISO 200), Viewfinder Eyecup Ef, Tombol MENU/INFO & Navigasi D-Pad</p>
+                </div>
+                <!-- Panel 4: Tampak Samping Kiri -->
+                <div class="border border-slate-200 rounded-xl p-3 flex flex-col items-center bg-slate-50">
+                    <div class="w-full flex justify-between items-center mb-2">
+                        <span class="text-xs font-bold uppercase tracking-wider text-red-600">4. Tampak Samping Kiri</span>
+                        <span class="text-[11px] font-mono font-semibold text-slate-600">Port Konektivitas</span>
+                    </div>
+                    <canvas id="ref-canvas-left" width="380" height="270" class="w-full h-auto rounded-lg bg-white border border-slate-200"></canvas>
+                    <p class="text-[11px] text-slate-600 mt-2 text-center">Sakelar AF/MF & Stabilizer ON/OFF, Tombol Flash, Penutup Karet MIC, A/V OUT DIGITAL & HDMI</p>
+                </div>
+            </div>
+            <div class="px-5 py-3 bg-slate-900 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+                <span>Seluruh proporsi & tata letak tombol model 3D mengacu langsung pada spesifikasi fisik di atas.</span>
+                <button id="close-ref-modal-btn-2" class="px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-semibold transition">Kembali ke 3D</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Desktop Sidebar / Mobile Collapsible Bottom Sheet -->
+    <aside id="info-drawer" class="fixed bottom-0 left-0 right-0 sm:top-20 sm:bottom-5 sm:right-5 sm:left-auto sm:w-96 z-30 glass-panel rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col transition-transform duration-300 max-h-[58vh] sm:max-h-none">
+        <!-- Mobile Drag/Toggle Handle -->
+        <div id="drawer-handle" class="sm:hidden w-full py-2.5 flex flex-col items-center justify-center cursor-pointer border-b border-slate-800/80">
+            <div class="w-10 h-1.5 rounded-full bg-slate-600 mb-1"></div>
+            <span id="drawer-toggle-text" class="text-[11px] font-medium text-slate-400">Ketuk untuk perkecil / perbesar panel</span>
+        </div>
+
+        <!-- Selected Part Detail Card -->
+        <div id="detail-section" class="p-4 sm:p-5 border-b border-slate-800/80 shrink-0">
+            <div class="flex items-center justify-between gap-2 mb-2">
+                <span id="part-side-badge" class="text-[10px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-red-500/20 text-red-400 border border-red-500/30">
+                    Panduan Interaktif
+                </span>
+                <span id="part-number-badge" class="text-xs font-mono text-slate-400">#00</span>
+            </div>
+            <h2 id="part-title" class="text-base sm:text-lg font-bold text-white leading-snug mb-1.5">
+                Pilih Bagian Kamera
+            </h2>
+            <p id="part-desc" class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                Klik titik merah pada model 3D kamera Canon EOS 600D atau pilih dari daftar bagian di bawah untuk melihat nama dan fungsi lengkapnya dalam fotografi.
+            </p>
+        </div>
+
+        <!-- Filter Tabs by Side -->
+        <div class="px-4 pt-3 pb-2 flex items-center gap-1.5 overflow-x-auto shrink-0 border-b border-slate-800/60">
+            <button data-filter="all" class="filter-chip px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-700 text-white">Semua (20)</button>
+            <button data-filter="Depan" class="filter-chip px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white hover:bg-slate-800">Depan</button>
+            <button data-filter="Atas" class="filter-chip px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white hover:bg-slate-800">Atas</button>
+            <button data-filter="Belakang" class="filter-chip px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white hover:bg-slate-800">Belakang</button>
+            <button data-filter="Kiri & Kanan" class="filter-chip px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white hover:bg-slate-800">Samping</button>
+            <button data-filter="Bawah" class="filter-chip px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white hover:bg-slate-800">Bawah</button>
+        </div>
+
+        <!-- Scrollable Parts List -->
+        <div id="parts-list" class="p-3 overflow-y-auto space-y-1.5 flex-1">
+            <!-- Populated via JS -->
+        </div>
+    </aside>
+
+    <script>
+        // Initialize Lucide Icons
+        lucide.createIcons();
+
+        // ==========================================
+        // 1. DATA BAGIAN KAMERA CANON EOS 600D (20 BAGIAN LENGKAP)
+        // ==========================================
+        const cameraParts = [
+            {
+                id: 1,
+                name: "Lensa Kit EF-S 18-55mm f/3.5-5.6 IS II (Ø58mm)",
+                side: "Depan",
+                sideKey: "front",
+                pos: [0.04, 0.0, 1.56],
+                camPos: [1.4, 0.5, 3.8],
+                target: [0, 0.0, 0.6],
+                meshKey: "lensGlass",
+                desc: "Elemen optik utama berdiameter filter 58mm dengan rentang fokal 18-55mm dan bukaan f/3.5-5.6. Dilengkapi fitur Image Stabilizer (IS II) serta kemampuan fokus makro hingga jarak 0.25m / 0.8ft."
+            },
+            {
+                id: 2,
+                name: "Cincin Zoom (Zoom Ring 18–55mm)",
+                side: "Depan",
+                sideKey: "front",
+                pos: [0.04, 0.56, 0.88],
+                camPos: [-1.8, 1.1, 3.2],
+                target: [0, 0.1, 0.8],
+                meshKey: "zoomRing",
+                desc: "Cincin karet bergerigi lebar pada laras lensa dengan penanda jarak fokal 18, 24, 35, hingga 55mm untuk mengatur sudut pandang lebar (wide) ke telefoto pendek."
+            },
+            {
+                id: 3,
+                name: "Cincin Fokus Manual (Focus Ring)",
+                side: "Depan",
+                sideKey: "front",
+                pos: [0.04, 0.48, 1.38],
+                camPos: [1.9, 1.0, 3.2],
+                target: [0, 0.1, 1.2],
+                meshKey: "focusRing",
+                desc: "Cincin di ujung depan laras lensa untuk mengatur ketajaman fokus secara manual saat sakelar pada samping lensa diposisikan ke MF."
+            },
+            {
+                id: 4,
+                name: "Tombol Pelepas Lensa (Lens Release Button)",
+                side: "Depan",
+                sideKey: "front",
+                pos: [0.68, -0.05, 0.46],
+                camPos: [2.2, 0.4, 3.0],
+                target: [0.4, 0, 0.4],
+                meshKey: "lensRelease",
+                desc: "Tombol pengunci dudukan lensa EF/EF-S di sebelah kanan dudukan lensa. Tekan tombol ini sambil memutar lensa berlawanan arah jarum jam untuk melepas lensa."
+            },
+            {
+                id: 5,
+                name: "Grip Tangan Kanan & Lampu Indikator Self-Timer",
+                side: "Depan",
+                sideKey: "front",
+                pos: [-1.14, 0.12, 0.56],
+                camPos: [-2.6, 0.6, 2.8],
+                target: [-0.9, 0, 0.3],
+                meshKey: "grip",
+                desc: "Pegangan ergonomis bertekstur kulit sintetis anti-selip agar bodi 133×100×70 mm mantap digenggam. Lampu bundar di sisi dalam grip berkedip sebagai indikator Self-Timer & pengurang mata merah."
+            },
+            {
+                id: 6,
+                name: "Tombol Rana (Shutter Button)",
+                side: "Atas",
+                sideKey: "top",
+                pos: [-1.12, 0.78, 0.50],
+                camPos: [-1.8, 2.7, 2.0],
+                target: [-1.0, 0.6, 0.3],
+                meshKey: "shutterBtn",
+                desc: "Tombol pemotretan dua tahap: tekan setengah untuk mengunci fokus otomatis (AF) dan pengukuran cahaya (AE), lalu tekan penuh untuk menjepret foto."
+            },
+            {
+                id: 7,
+                name: "Main Dial (Roda Pengatur Utama)",
+                side: "Atas",
+                sideKey: "top",
+                pos: [-1.12, 0.85, 0.21],
+                camPos: [-1.5, 2.8, 1.5],
+                target: [-1.0, 0.7, 0.1],
+                meshKey: "mainDial",
+                desc: "Roda bergerigi tepat di belakang tombol shutter yang diputar memakai jari telunjuk untuk mengubah Shutter Speed, Aperture, atau menggulir foto saat playback."
+            },
+            {
+                id: 8,
+                name: "Mode Dial & Tuas Daya (ON/OFF)",
+                side: "Atas",
+                sideKey: "top",
+                pos: [-0.88, 0.94, -0.18],
+                camPos: [-1.6, 3.0, -0.8],
+                target: [-0.7, 0.8, -0.1],
+                meshKey: "modeDial",
+                desc: "Kenop pemilih mode pemotretan (M, Av, Tv, P, A+, CA, Portrait, Landscape, Close-up, Sports, Night Portrait, dan Movie). Di bawahnya terdapat tuas sakelar ON/OFF kamera."
+            },
+            {
+                id: 9,
+                name: "Hot Shoe (Dudukan Flash Eksternal)",
+                side: "Atas",
+                sideKey: "top",
+                pos: [0, 1.15, -0.04],
+                camPos: [0.3, 3.1, 1.2],
+                target: [0, 0.9, 0],
+                meshKey: "hotShoe",
+                desc: "Dudukan logam berlapis krom di puncak rumah pentamirror dengan pin kontak elektronik untuk memasang lampu kilat eksternal Canon Speedlite atau flash trigger."
+            },
+            {
+                id: 10,
+                name: "Lampu Kilat Internal (Pop-up Flash)",
+                side: "Atas",
+                sideKey: "top",
+                pos: [0, 0.99, 0.34],
+                camPos: [0.9, 2.4, 2.5],
+                target: [0, 0.8, 0.2],
+                meshKey: "popUpFlash",
+                desc: "Lampu kilat bawaan ber-guide number 13 (ISO 100) di balik logo Canon yang terbuka otomatis saat cahaya kurang pada mode Auto, atau dibuka manual lewat tombol petir di sisi kiri."
+            },
+            {
+                id: 11,
+                name: "Jendela Bidik Optik (Optical Viewfinder & Eyecup Ef)",
+                side: "Belakang",
+                sideKey: "rear",
+                pos: [0, 0.88, -0.52],
+                camPos: [0, 1.4, -3.0],
+                target: [0, 0.6, -0.3],
+                meshKey: "viewfinder",
+                desc: "Jendela bidik optik pentamirror dengan cakupan 95% dan bantalan karet Eyecup Ef, dilengkapi roda kecil pengatur diopter (-3.0 hingga +1.0 dpt) di sisi kanan atasnya."
+            },
+            {
+                id: 12,
+                name: "Layar LCD Vari-Angle 3.0\" (Info Eksposur Av/Tv/ISO)",
+                side: "Belakang",
+                sideKey: "rear",
+                pos: [-0.28, -0.05, -0.49],
+                camPos: [-0.3, 0.3, -3.1],
+                target: [-0.2, 0, -0.3],
+                meshKey: "lcdScreen",
+                desc: "Layar lipat-putar 3.0 inci (1.040.000 titik) yang menampilkan parameter eksposur real-time seperti mode Av, Shutter Speed 1/60, Aperture F5.6, ISO 200, meter eksposur, White Balance (AWB), dan sisa kapasitas foto."
+            },
+            {
+                id: 13,
+                name: "Tombol Live View & Rekam Video",
+                side: "Belakang",
+                sideKey: "rear",
+                pos: [-0.56, 0.58, -0.45],
+                camPos: [-1.0, 1.1, -2.9],
+                target: [-0.4, 0.4, -0.3],
+                meshKey: "liveViewBtn",
+                desc: "Tombol di sebelah kanan viewfinder untuk mengaktifkan pratinjau langsung di layar LCD (Live View) atau memulai/menghentikan perekaman video Full HD 1080p."
+            },
+            {
+                id: 14,
+                name: "Tombol Q (Quick Control) & Navigasi 4-Arah (SET)",
+                side: "Belakang",
+                sideKey: "rear",
+                pos: [-0.86, -0.06, -0.46],
+                camPos: [-1.3, 0.2, -2.9],
+                target: [-0.7, 0, -0.3],
+                meshKey: "dpadGroup",
+                desc: "Tombol Q untuk mengubah pengaturan langsung di layar LCD, disertai tombol arah atas (ISO), bawah (Picture Style), kiri (Drive Mode), kanan (AF Mode), tombol SET di tengah, serta tombol Playback & Hapus (Trash)."
+            },
+            {
+                id: 15,
+                name: "Tombol MENU & INFO",
+                side: "Belakang",
+                sideKey: "rear",
+                pos: [0.66, 0.58, -0.45],
+                camPos: [1.1, 1.2, -2.9],
+                target: [0.5, 0.5, -0.3],
+                meshKey: "menuInfoBtns",
+                desc: "Terletak di kiri atas layar LCD: tombol MENU untuk mengakses seluruh konfigurasi kamera, dan tombol INFO untuk menampilkan informasi detail pemotretan serta level elektronik."
+            },
+            {
+                id: 16,
+                name: "Sakelar AF/MF & Stabilizer ON/OFF pada Lensa",
+                side: "Kiri & Kanan",
+                sideKey: "left",
+                pos: [0.58, 0.14, 0.82],
+                camPos: [3.1, 0.7, 1.2],
+                target: [0.3, 0.05, 0.6],
+                meshKey: "lensSwitches",
+                desc: "Dua sakelar geser di sisi kiri lensa EF-S 18-55mm: sakelar atas untuk memilih Auto Focus (AF) atau Manual Focus (MF), dan sakelar bawah untuk mengaktifkan/mematikan Image Stabilizer (STABILIZER ON/OFF)."
+            },
+            {
+                id: 17,
+                name: "Tombol Pembuka Flash (Flash Pop-up Button)",
+                side: "Kiri & Kanan",
+                sideKey: "left",
+                pos: [0.82, 0.46, 0.36],
+                camPos: [3.2, 0.9, 0.6],
+                target: [0.6, 0.3, 0.2],
+                meshKey: "flashBtnSide",
+                desc: "Tombol berikon petir di sisi kiri atas bodi dekat dudukan lensa untuk membuka lampu kilat internal secara manual pada mode kreatif (M, Av, Tv, P)."
+            },
+            {
+                id: 18,
+                name: "Penutup Port MIC, A/V OUT DIGITAL & HDMI",
+                side: "Kiri & Kanan",
+                sideKey: "left",
+                pos: [1.38, -0.05, 0.02],
+                camPos: [3.3, 0.5, 0.1],
+                target: [1.1, 0, 0],
+                meshKey: "portCover",
+                desc: "Dua penutup karet pelindung di sisi kiri kamera: penutup depan berisi jack mikrofon eksternal 3.5mm (MIC) dan port remote kabel; penutup belakang berisi port USB (A/V OUT DIGITAL) dan HDMI Mini."
+            },
+            {
+                id: 19,
+                name: "Pintu Slot Kartu Memori SD (CARD OPEN)",
+                side: "Kiri & Kanan",
+                sideKey: "right",
+                pos: [-1.38, -0.06, -0.04],
+                camPos: [-3.3, 0.5, -0.1],
+                target: [-1.1, 0, 0],
+                meshKey: "sdDoor",
+                desc: "Pintu geser bertanda 'CARD OPEN' di sisi kanan grip untuk memasukkan kartu memori SD, SDHC, atau SDXC sebagai media penyimpanan foto dan video."
+            },
+            {
+                id: 20,
+                name: "Kompartemen Baterai LP-E8 & Ulir Tripod 1/4\"",
+                side: "Bawah",
+                sideKey: "bottom",
+                pos: [0, -0.78, 0.04],
+                camPos: [0.3, -3.1, 1.1],
+                target: [0, -0.6, 0],
+                meshKey: "bottomPlate",
+                desc: "Pelat dasar kamera berisi lubang ulir logam standar 1/4 inci untuk pemasangan ke tripod/monopod serta pintu pengunci baterai isi ulang Canon LP-E8 (7.2V, 1120mAh)."
+            }
+        ];
+
+        // ==========================================
+        // 2. INISIALISASI SCENE, KAMERA, RENDERER & KONTROL
+        // ==========================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0f172a);
+        scene.fog = new THREE.FogExp2(0x0f172a, 0.045);
+
+        const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(1.8, 1.1, 4.2);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.outputEncoding = THREE.sRGBEncoding;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.06;
+        controls.minDistance = 2.2;
+        controls.maxDistance = 8.5;
+        controls.target.set(0, 0.05, 0.2);
+        controls.update();
+
+        // ==========================================
+        // 3. PENCAHAYAAN STUDIO & GRID ALAS
+        // ==========================================
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.72);
+        scene.add(ambientLight);
+
+        const keyLight = new THREE.DirectionalLight(0xffffff, 1.25);
+        keyLight.position.set(4, 6, 5);
+        keyLight.castShadow = true;
+        scene.add(keyLight);
+
+        const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.65);
+        fillLight.position.set(-5, 3, -3);
+        scene.add(fillLight);
+
+        const rimLight = new THREE.DirectionalLight(0xfef08a, 0.45);
+        rimLight.position.set(0, -4, -5);
+        scene.add(rimLight);
+
+        const studioGrid = new THREE.GridHelper(10, 24, 0x334155, 0x1e293b);
+        studioGrid.position.y = -0.82;
+        scene.add(studioGrid);
+
+        // ==========================================
+        // 4. TEKSTUR PROSEDURAL REALISTIS SESUAI FOTO REFERENSI 600d-2.jpg
+        // ==========================================
+        function createGrainTexture() {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#23262b';
+            ctx.fillRect(0, 0, 256, 256);
+            for (let i = 0; i < 20000; i++) {
+                const x = Math.random() * 256;
+                const y = Math.random() * 256;
+                const v = 26 + Math.floor(Math.random() * 24);
+                ctx.fillStyle = `rgb(${v},${v},${v + 2})`;
+                ctx.fillRect(x, y, 1.4, 1.4);
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(5, 5);
+            return tex;
+        }
+
+        function createGripTexture() {
+            const c = document.createElement('canvas');
+            c.width = 128; c.height = 128;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#181a1e';
+            ctx.fillRect(0, 0, 128, 128);
+            ctx.fillStyle = '#2d3138';
+            for (let y = 0; y < 128; y += 3.5) {
+                for (let x = 0; x < 128; x += 3.5) {
+                    ctx.beginPath();
+                    ctx.arc(x + (y % 7 === 0 ? 0 : 1.75), y, 1.05, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(7, 7);
+            return tex;
+        }
+
+        function createLogoTexture(text, subtext = "", bg = "#23262b", fg = "#f8fafc") {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 160;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = bg;
+            ctx.fillRect(0, 0, 512, 160);
+            ctx.fillStyle = fg;
+            ctx.font = 'bold 76px Georgia, serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, 256, subtext ? 58 : 82);
+            if (subtext) {
+                ctx.font = 'bold 42px Inter, sans-serif';
+                ctx.fillStyle = '#e2e8f0';
+                ctx.fillText(subtext, 256, 120);
+            }
+            return new THREE.CanvasTexture(c);
+        }
+
+        // Tampilan layar LCD asli Canon EOS 600D persis seperti foto referensi (Av, 1/60, F5.6, ISO 200, AWB, ONE SHOT, 878)
+        function createLCDScreenTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 340;
+            const ctx = c.getContext('2d');
+
+            // Background hitam khas layar LCD Canon
+            ctx.fillStyle = '#070a10';
+            ctx.fillRect(0, 0, 512, 340);
+
+            // Kotak Av (Aperture Priority)
+            ctx.strokeStyle = '#64748b';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(18, 22, 92, 68);
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = 'bold 46px Inter, sans-serif';
+            ctx.fillText('Av', 34, 72);
+
+            // Nilai Shutter Speed 1/60
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 34px Inter, sans-serif';
+            ctx.fillText('1/60', 132, 68);
+
+            // Kotak aktif Aperture F5.6 (bingkai biru cyan khas Canon)
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(236, 22, 118, 68);
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 36px Inter, sans-serif';
+            ctx.fillText('F5.6', 252, 68);
+
+            // Indikator ISO 200
+            ctx.fillStyle = '#cbd5e1';
+            ctx.font = 'bold 14px Inter, sans-serif';
+            ctx.strokeStyle = '#94a3b8';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(370, 26, 34, 22);
+            ctx.fillText('ISO', 375, 42);
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 34px Inter, sans-serif';
+            ctx.fillText('200', 412, 68);
+
+            // Skala Exposure Level Indicator (-3..2..1..0..1..2..+3)
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = 'bold 20px monospace';
+            ctx.fillText('-3..2..1..0..1..2.+3', 24, 128);
+            // Penanda segitiga kecil di angka 0
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.moveTo(189, 134);
+            ctx.lineTo(183, 144);
+            ctx.lineTo(195, 144);
+            ctx.closePath();
+            ctx.fill();
+
+            // Baris ikon pengaturan tengah (Picture Style A, AWB, Metering)
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(18, 165, 82, 42);
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 22px Inter, sans-serif';
+            ctx.fillText('A', 68, 194);
+
+            ctx.strokeRect(114, 165, 76, 42);
+            ctx.font = 'bold 22px Inter, sans-serif';
+            ctx.fillText('AWB', 124, 194);
+
+            ctx.strokeRect(338, 165, 62, 42);
+            ctx.fillText('[•]', 350, 194);
+
+            // Baris ONE SHOT, Single Shooting, RAW/L
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 22px Inter, sans-serif';
+            ctx.fillText('ONE SHOT', 20, 248);
+
+            ctx.strokeStyle = '#94a3b8';
+            ctx.strokeRect(172, 226, 38, 28);
+            ctx.strokeRect(245, 226, 42, 28);
+            ctx.fillText('L', 376, 248);
+
+            // Baris Bawah: Ikon [Q], Indikator Baterai Penuh, dan Sisa Foto (878)
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(18, 282, 54, 38);
+            ctx.strokeStyle = '#38bdf8';
+            ctx.strokeRect(18, 282, 54, 38);
+            ctx.fillStyle = '#38bdf8';
+            ctx.font = 'bold 24px Inter, sans-serif';
+            ctx.fillText('Q', 35, 310);
+
+            // Ikon Baterai Penuh
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(116, 290, 44, 22);
+            ctx.fillStyle = '#38bdf8';
+            ctx.fillRect(120, 294, 36, 14);
+            ctx.fillRect(160, 296, 4, 10);
+
+            // Sisa Kapasitas Foto ( 878 )
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 26px monospace';
+            ctx.fillText('( 878)', 375, 310);
+
+            return new THREE.CanvasTexture(c);
+        }
+
+        function createLensRingTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 512;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#121418';
+            ctx.fillRect(0, 0, 512, 512);
+
+            ctx.save();
+            ctx.translate(256, 256);
+            ctx.strokeStyle = '#2e343d';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.arc(0, 0, 224, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Tulisan melingkar di cincin depan lensa persis foto asli
+            const topText = "CANON ZOOM LENS EF-S 18-55mm 1:3.5-5.6 IS II";
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = 'bold 16px Inter, sans-serif';
+            const radius = 198;
+            const startAngle = -Math.PI * 0.86;
+            const angleStep = (Math.PI * 0.72) / topText.length;
+            for (let i = 0; i < topText.length; i++) {
+                const ang = startAngle + i * angleStep;
+                ctx.save();
+                ctx.rotate(ang);
+                ctx.fillText(topText[i], 0, -radius);
+                ctx.restore();
+            }
+
+            ctx.fillStyle = '#cbd5e1';
+            ctx.font = 'bold 18px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('Φ58mm', 0, 206);
+            ctx.restore();
+            return new THREE.CanvasTexture(c);
+        }
+
+        function createLensBarrelSideTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 128;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#181a1f';
+            ctx.fillRect(0, 0, 512, 128);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.font = 'bold 18px Inter, sans-serif';
+            ctx.fillText('18   24     35     55', 30, 36);
+            ctx.font = '14px Inter, sans-serif';
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillText('IMAGE STABILIZER      MACRO 0.25m/0.8ft', 30, 102);
+            return new THREE.CanvasTexture(c);
+        }
+
+        function createSidePortTexture(labels) {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 512;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#1b1d22';
+            ctx.fillRect(0, 0, 256, 512);
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(10, 10, 236, 492);
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = 'bold 26px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            labels.forEach((lbl, idx) => {
+                ctx.fillText(lbl, 128, 140 + idx * 140);
+            });
+            return new THREE.CanvasTexture(c);
+        }
+
+        function createModeDialTexture() {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#16181d';
+            ctx.fillRect(0, 0, 256, 256);
+
+            ctx.save();
+            ctx.translate(128, 128);
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(0, 0, 114, 0, Math.PI * 2);
+            ctx.stroke();
+
+            const modes = ['M', 'Av', 'Tv', 'P', 'A+', 'CA', 'SCN', 'MOV'];
+            ctx.font = 'bold 17px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            modes.forEach((m, i) => {
+                const ang = (i / modes.length) * Math.PI * 2;
+                ctx.save();
+                ctx.rotate(ang);
+                ctx.fillStyle = m === 'A+' ? '#4ade80' : (m === 'Av' ? '#38bdf8' : '#f1f5f9');
+                ctx.fillText(m, 0, -86);
+                ctx.restore();
+            });
+            ctx.restore();
+            return new THREE.CanvasTexture(c);
+        }
+
+        // ==========================================
+        // 5. MEMBANGUN MODEL 3D CANON EOS 600D
+        // ==========================================
+        const cameraGroup = new THREE.Group();
+        scene.add(cameraGroup);
+
+        const grainTex = createGrainTexture();
+        const gripTex = createGripTexture();
+
+        const bodyMat = new THREE.MeshStandardMaterial({
+            color: 0x22252a,
+            map: grainTex,
+            bumpMap: grainTex,
+            bumpScale: 0.012,
+            roughness: 0.62,
+            metalness: 0.18
+        });
+
+        const rubberMat = new THREE.MeshStandardMaterial({
+            color: 0x16181c,
+            map: gripTex,
+            bumpMap: gripTex,
+            bumpScale: 0.025,
+            roughness: 0.85,
+            metalness: 0.05
+        });
+
+        const metalSilverMat = new THREE.MeshStandardMaterial({
+            color: 0xd1d5db,
+            roughness: 0.25,
+            metalness: 0.88
+        });
+
+        const darkMetalMat = new THREE.MeshStandardMaterial({
+            color: 0x111317,
+            roughness: 0.38,
+            metalness: 0.65
+        });
+
+        const buttonMat = new THREE.MeshStandardMaterial({
+            color: 0x1e2026,
+            roughness: 0.45,
+            metalness: 0.3
+        });
+
+        // Dictionary untuk menyorot bagian saat dipilih
+        const highlightableMeshes = {};
+        function registerPartMesh(key, mesh) {
+            if (!highlightableMeshes[key]) highlightableMeshes[key] = [];
+            highlightableMeshes[key].push(mesh);
+        }
+
+        // --- A. BODI UTAMA (MAIN CHASSIS) ---
+        // Note: Dalam koordinat Three.js:
+        // +Z = Depan (Lensa menghadap pengguna)
+        // -Z = Belakang (Layar LCD)
+        // -X = Sisi kanan kamera (Grip tangan kanan pengguna saat memotret, tampak di kiri saat dilihat dari depan)
+        // +X = Sisi kiri kamera (Port USB/HDMI, tampak di kanan saat dilihat dari depan)
+        const mainBodyGeo = new THREE.BoxGeometry(2.68, 1.54, 0.86);
+        const mainBody = new THREE.Mesh(mainBodyGeo, bodyMat);
+        mainBody.castShadow = true;
+        mainBody.receiveShadow = true;
+        cameraGroup.add(mainBody);
+
+        // Rounded corner bevels on body edges
+        const sideBevelGeo = new THREE.CylinderGeometry(0.14, 0.14, 1.54, 20);
+        [-1.32, 1.32].forEach(xPos => {
+            [-0.36, 0.36].forEach(zPos => {
+                const bev = new THREE.Mesh(sideBevelGeo, bodyMat);
+                bev.position.set(xPos, 0, zPos);
+                cameraGroup.add(bev);
+            });
+        });
+
+        // --- B. GRIP ERGONOMIS KANAN (-X, +Z) ---
+        const gripGroup = new THREE.Group();
+        const gripBaseGeo = new THREE.CylinderGeometry(0.36, 0.38, 1.48, 24);
+        const gripBase = new THREE.Mesh(gripBaseGeo, rubberMat);
+        gripBase.position.set(-1.12, -0.02, 0.36);
+        gripBase.scale.set(0.92, 1, 1.15);
+        gripGroup.add(gripBase);
+
+        const gripFiller = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.48, 0.42), rubberMat);
+        gripFiller.position.set(-1.05, -0.02, 0.25);
+        gripGroup.add(gripFiller);
+
+        // Red accent line under shutter (Canon signature)
+        const redAccent = new THREE.Mesh(
+            new THREE.BoxGeometry(0.42, 0.028, 0.12),
+            new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.3 })
+        );
+        redAccent.position.set(-1.12, 0.56, 0.68);
+        gripGroup.add(redAccent);
+
+        // Self-timer LED
+        const timerLed = new THREE.Mesh(
+            new THREE.SphereGeometry(0.032, 12, 12),
+            new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, roughness: 0.2 })
+        );
+        timerLed.position.set(-0.82, 0.42, 0.44);
+        gripGroup.add(timerLed);
+
+        cameraGroup.add(gripGroup);
+        registerPartMesh("grip", gripBase);
+        registerPartMesh("grip", gripFiller);
+
+        // --- C. PENTAPRISM & POP-UP FLASH HUMP ---
+        const prismGroup = new THREE.Group();
+        const prismBase = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.38, 0.88), bodyMat);
+        prismBase.position.set(0, 0.92, -0.02);
+        prismGroup.add(prismBase);
+
+        // Sloped front pop-up flash cover
+        const flashCover = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.24, 0.52), bodyMat);
+        flashCover.position.set(0, 0.98, 0.24);
+        flashCover.rotation.x = 0.22;
+        prismGroup.add(flashCover);
+        registerPartMesh("popUpFlash", flashCover);
+
+        // Canon Logo Badge on front of prism
+        const canonLogoMat = new THREE.MeshStandardMaterial({
+            map: createLogoTexture("Canon", ""),
+            roughness: 0.4
+        });
+        const canonBadge = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.21), canonLogoMat);
+        canonBadge.position.set(0, 0.98, 0.505);
+        canonBadge.rotation.x = -0.12;
+        prismGroup.add(canonBadge);
+
+        // EOS 600D Badge on front left (+X)
+        const eosBadgeMat = new THREE.MeshStandardMaterial({
+            map: createLogoTexture("EOS", "600D", "#1b1d21", "#e2e8f0"),
+            roughness: 0.4
+        });
+        const eosBadge = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.16), eosBadgeMat);
+        eosBadge.position.set(1.02, 0.52, 0.435);
+        prismGroup.add(eosBadge);
+
+        // Hot Shoe on top of prism
+        const hotShoeBase = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.045, 0.44), metalSilverMat);
+        hotShoeBase.position.set(0, 1.13, -0.04);
+        prismGroup.add(hotShoeBase);
+        const hotShoeInner = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.05, 0.36), darkMetalMat);
+        hotShoeInner.position.set(0, 1.132, -0.04);
+        prismGroup.add(hotShoeInner);
+        registerPartMesh("hotShoe", hotShoeBase);
+
+        cameraGroup.add(prismGroup);
+
+        // --- D. KONTROL ATAS (SHUTTER, MAIN DIAL, MODE DIAL) ---
+        // Sloped shutter deck
+        const shutterDeck = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.16, 0.48), bodyMat);
+        shutterDeck.position.set(-1.12, 0.72, 0.44);
+        shutterDeck.rotation.x = 0.32;
+        cameraGroup.add(shutterDeck);
+
+        // Shutter button
+        const shutterBtn = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.11, 0.12, 0.08, 24),
+            darkMetalMat
+        );
+        shutterBtn.position.set(-1.12, 0.79, 0.51);
+        shutterBtn.rotation.x = 0.32;
+        cameraGroup.add(shutterBtn);
+        registerPartMesh("shutterBtn", shutterBtn);
+
+        // Main Dial
+        const mainDial = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.15, 0.15, 0.09, 28),
+            darkMetalMat
+        );
+        mainDial.position.set(-1.12, 0.84, 0.21);
+        mainDial.rotation.z = Math.PI / 2;
+        cameraGroup.add(mainDial);
+        registerPartMesh("mainDial", mainDial);
+
+        // Mode Dial & Power Switch
+        const powerPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.26, 0.04, 24), darkMetalMat);
+        powerPlate.position.set(-0.88, 0.79, -0.18);
+        cameraGroup.add(powerPlate);
+
+        const modeDialMat = new THREE.MeshStandardMaterial({
+            map: createModeDialTexture(),
+            roughness: 0.4,
+            metalness: 0.4
+        });
+        const modeDial = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.22, 0.22, 0.14, 28),
+            [darkMetalMat, modeDialMat, darkMetalMat]
+        );
+        modeDial.position.set(-0.88, 0.87, -0.18);
+        cameraGroup.add(modeDial);
+        registerPartMesh("modeDial", modeDial);
+
+        // --- E. LENSA KIT EF-S 18-55MM (+Z) ---
+        const lensGroup = new THREE.Group();
+        lensGroup.position.set(0.04, -0.02, 0.43);
+
+        // Silver lens mount ring on body
+        const mountRing = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.06, 36), metalSilverMat);
+        mountRing.rotation.x = Math.PI / 2;
+        mountRing.position.z = 0.03;
+        lensGroup.add(mountRing);
+
+        // Lens Release Button
+        const lensRelease = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.06, 18), buttonMat);
+        lensRelease.rotation.x = Math.PI / 2;
+        lensRelease.position.set(0.66, -0.04, 0.02);
+        lensGroup.add(lensRelease);
+        registerPartMesh("lensRelease", lensRelease);
+
+        // Base barrel with focal & macro markings
+        const barrelSideMat = new THREE.MeshStandardMaterial({
+            map: createLensBarrelSideTexture(),
+            roughness: 0.45,
+            metalness: 0.5
+        });
+        const barrelBase = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.56, 0.30, 36), barrelSideMat);
+        barrelBase.rotation.x = Math.PI / 2;
+        barrelBase.position.z = 0.18;
+        lensGroup.add(barrelBase);
+
+        // Sakelar AF/MF & Stabilizer ON/OFF di sisi kiri laras lensa (+X)
+        const switchPanel = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, 0.24), darkMetalMat);
+        switchPanel.position.set(0.53, 0.14, 0.20);
+        lensGroup.add(switchPanel);
+        const sw1 = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.06, 0.10), metalSilverMat);
+        sw1.position.set(0.535, 0.22, 0.20);
+        lensGroup.add(sw1);
+        const sw2 = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.06, 0.10), metalSilverMat);
+        sw2.position.set(0.535, 0.07, 0.20);
+        lensGroup.add(sw2);
+        registerPartMesh("lensSwitches", switchPanel);
+        registerPartMesh("lensSwitches", sw1);
+        registerPartMesh("lensSwitches", sw2);
+
+        // Zoom Ring (Textured rubber)
+        const zoomRing = new THREE.Mesh(new THREE.CylinderGeometry(0.555, 0.555, 0.36, 36), rubberMat);
+        zoomRing.rotation.x = Math.PI / 2;
+        zoomRing.position.z = 0.48;
+        lensGroup.add(zoomRing);
+        registerPartMesh("zoomRing", zoomRing);
+
+        // Mid silver decorative ring
+        const silverBand = new THREE.Mesh(new THREE.CylinderGeometry(0.535, 0.535, 0.03, 36), metalSilverMat);
+        silverBand.rotation.x = Math.PI / 2;
+        silverBand.position.z = 0.68;
+        lensGroup.add(silverBand);
+
+        // Front barrel & Focus Ring
+        const frontBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.24, 36), darkMetalMat);
+        frontBarrel.rotation.x = Math.PI / 2;
+        frontBarrel.position.z = 0.81;
+        lensGroup.add(frontBarrel);
+
+        const focusRing = new THREE.Mesh(new THREE.CylinderGeometry(0.53, 0.53, 0.13, 36), rubberMat);
+        focusRing.rotation.x = Math.PI / 2;
+        focusRing.position.z = 0.96;
+        lensGroup.add(focusRing);
+        registerPartMesh("focusRing", focusRing);
+
+        // Lens front text bezel
+        const bezelMat = new THREE.MeshStandardMaterial({
+            map: createLensRingTexture(),
+            roughness: 0.4
+        });
+        const frontBezel = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.51, 36), bezelMat);
+        frontBezel.position.z = 1.032;
+        lensGroup.add(frontBezel);
+
+        // Glass Element with multi-coated green/magenta reflection
+        const glassMat = new THREE.MeshPhysicalMaterial({
+            color: 0x0f292e,
+            emissive: 0x062026,
+            roughness: 0.05,
+            metalness: 0.15,
+            transmission: 0.65,
+            transparent: true,
+            opacity: 0.88,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.05
+        });
+        const lensGlass = new THREE.Mesh(new THREE.SphereGeometry(0.34, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.35), glassMat);
+        lensGlass.rotation.x = Math.PI / 2;
+        lensGlass.position.z = 0.76;
+        lensGroup.add(lensGlass);
+        registerPartMesh("lensGlass", lensGlass);
+
+        // Inner aperture blades simulation
+        const apertureDisc = new THREE.Mesh(
+            new THREE.CircleGeometry(0.31, 18),
+            new THREE.MeshStandardMaterial({ color: 0x090b0e, roughness: 0.4, metalness: 0.7 })
+        );
+        apertureDisc.position.z = 0.92;
+        lensGroup.add(apertureDisc);
+
+        cameraGroup.add(lensGroup);
+
+        // --- F. SISI BELAKANG (-Z): VIEWFINDER, LCD VARI-ANGLE & TOMBOL ---
+        // Optical Viewfinder & Rubber Eyecup
+        const vfHousing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.36, 0.16), rubberMat);
+        vfHousing.position.set(0, 0.88, -0.46);
+        cameraGroup.add(vfHousing);
+
+        const vfGlass = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.32, 0.22),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.1, metalness: 0.9 })
+        );
+        vfGlass.rotation.y = Math.PI;
+        vfGlass.position.set(0, 0.88, -0.545);
+        cameraGroup.add(vfGlass);
+        registerPartMesh("viewfinder", vfHousing);
+
+        // Vari-Angle 3.0" LCD Screen
+        const lcdFrame = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.98, 0.08), darkMetalMat);
+        lcdFrame.position.set(-0.28, -0.06, -0.45);
+        cameraGroup.add(lcdFrame);
+
+        const lcdDisplay = new THREE.Mesh(
+            new THREE.PlaneGeometry(1.26, 0.84),
+            new THREE.MeshStandardMaterial({
+                map: createLCDScreenTexture(),
+                emissiveMap: createLCDScreenTexture(),
+                emissive: 0xffffff,
+                emissiveIntensity: 0.72,
+                roughness: 0.15
+            })
+        );
+        lcdDisplay.rotation.y = Math.PI;
+        lcdDisplay.position.set(-0.28, -0.06, -0.492);
+        cameraGroup.add(lcdDisplay);
+        registerPartMesh("lcdScreen", lcdFrame);
+
+        // MENU & INFO buttons (top-right of rear, which is +X, -Z)
+        const menuBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.04, 16), buttonMat);
+        menuBtn.rotation.x = Math.PI / 2;
+        menuBtn.position.set(0.76, 0.58, -0.44);
+        cameraGroup.add(menuBtn);
+
+        const infoBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.04, 16), buttonMat);
+        infoBtn.rotation.x = Math.PI / 2;
+        infoBtn.position.set(0.56, 0.58, -0.44);
+        cameraGroup.add(infoBtn);
+        registerPartMesh("menuInfoBtns", menuBtn);
+        registerPartMesh("menuInfoBtns", infoBtn);
+
+        // Live View / Movie Rec button (top-left of rear, -X, -Z)
+        const lvBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.045, 18), buttonMat);
+        lvBtn.rotation.x = Math.PI / 2;
+        lvBtn.position.set(-0.56, 0.58, -0.44);
+        cameraGroup.add(lvBtn);
+        registerPartMesh("liveViewBtn", lvBtn);
+
+        // Q Button & 4-Way D-Pad (-X, -Z)
+        const qBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.04, 16), buttonMat);
+        qBtn.rotation.x = Math.PI / 2;
+        qBtn.position.set(-0.74, 0.24, -0.44);
+        cameraGroup.add(qBtn);
+
+        const dpadRing = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.035, 24), buttonMat);
+        dpadRing.rotation.x = Math.PI / 2;
+        dpadRing.position.set(-0.86, -0.06, -0.44);
+        cameraGroup.add(dpadRing);
+
+        const setBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.05, 20), darkMetalMat);
+        setBtn.rotation.x = Math.PI / 2;
+        setBtn.position.set(-0.86, -0.06, -0.45);
+        cameraGroup.add(setBtn);
+
+        const playBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.04, 16), buttonMat);
+        playBtn.rotation.x = Math.PI / 2;
+        playBtn.position.set(-0.74, -0.38, -0.44);
+        cameraGroup.add(playBtn);
+
+        registerPartMesh("dpadGroup", qBtn);
+        registerPartMesh("dpadGroup", dpadRing);
+        registerPartMesh("dpadGroup", setBtn);
+        registerPartMesh("dpadGroup", playBtn);
+
+        // --- G. SISI KIRI (+X) & SISI KANAN (-X) ---
+        // Tombol Flash Pop-Up di sisi kiri atas (+X, +Y)
+        const flashSideBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.05, 16), buttonMat);
+        flashSideBtn.rotation.z = Math.PI / 2;
+        flashSideBtn.position.set(0.84, 0.46, 0.36);
+        cameraGroup.add(flashSideBtn);
+        registerPartMesh("flashBtnSide", flashSideBtn);
+
+        // Left side rubber port covers (+X): MIC & A/V OUT DIGITAL / HDMI
+        const portMicMat = new THREE.MeshStandardMaterial({
+            map: createSidePortTexture(["MIC"]),
+            roughness: 0.8
+        });
+        const portHdmiMat = new THREE.MeshStandardMaterial({
+            map: createSidePortTexture(["A/V OUT", "DIGITAL", "HDMI"]),
+            roughness: 0.8
+        });
+        const portCoverFront = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.62, 0.22), portMicMat);
+        portCoverFront.position.set(1.36, -0.18, 0.16);
+        cameraGroup.add(portCoverFront);
+
+        const portCoverRear = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.84, 0.26), portHdmiMat);
+        portCoverRear.position.set(1.36, -0.10, -0.14);
+        cameraGroup.add(portCoverRear);
+
+        registerPartMesh("portCover", portCoverFront);
+        registerPartMesh("portCover", portCoverRear);
+
+        // Right side SD card slot door (-X) dengan tulisan CARD OPEN
+        const sdCardMat = new THREE.MeshStandardMaterial({
+            map: createSidePortTexture(["CARD", "OPEN ▼"]),
+            roughness: 0.75
+        });
+        const sdDoor = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.88, 0.42), sdCardMat);
+        sdDoor.position.set(-1.38, -0.06, -0.04);
+        cameraGroup.add(sdDoor);
+        registerPartMesh("sdDoor", sdDoor);
+
+        // Strap eyelets on both sides
+        [-1.38, 1.38].forEach(xSide => {
+            const lug = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.018, 10, 20), metalSilverMat);
+            lug.rotation.y = Math.PI / 2;
+            lug.position.set(xSide, 0.56, 0);
+            cameraGroup.add(lug);
+        });
+
+        // --- H. SISI BAWAH (-Y): BATTERY DOOR & TRIPOD SOCKET ---
+        const bottomPlate = new THREE.Group();
+        const batteryDoor = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.03, 0.52), darkMetalMat);
+        batteryDoor.position.set(-0.82, -0.77, 0.05);
+        bottomPlate.add(batteryDoor);
+
+        const tripodSocket = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.035, 24), metalSilverMat);
+        tripodSocket.position.set(0.04, -0.77, 0.02);
+        bottomPlate.add(tripodSocket);
+
+        const tripodHole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 18), darkMetalMat);
+        tripodHole.position.set(0.04, -0.772, 0.02);
+        bottomPlate.add(tripodHole);
+
+        cameraGroup.add(bottomPlate);
+        registerPartMesh("bottomPlate", batteryDoor);
+        registerPartMesh("bottomPlate", tripodSocket);
+
+        // ==========================================
+        // 6. HOTSPOTS 3D KE LAYAR 2D & INTERAKSI
+        // ==========================================
+        const hotspotsLayer = document.getElementById('hotspots-layer');
+        const partsListEl = document.getElementById('parts-list');
+        const hotspotElements = [];
+
+        let selectedPartId = null;
+        let hotspotsVisible = true;
+        let currentFilter = 'all';
+
+        // Animasi perpindahan kamera yang mulus
+        let isAnimatingCamera = false;
+        const targetCamPos = new THREE.Vector3();
+        const targetLookAt = new THREE.Vector3();
+
+        function focusCameraTo(camPosArr, targetArr) {
+            controls.autoRotate = false;
+            updateAutoRotateButtonUI();
+            targetCamPos.set(...camPosArr);
+            targetLookAt.set(...targetArr);
+            isAnimatingCamera = true;
+        }
+
+        // Reset highlight material
+        function clearHighlights() {
+            Object.values(highlightableMeshes).flat().forEach(mesh => {
+                if (mesh.material && mesh.material.emissive && mesh !== lcdDisplay) {
+                    mesh.material.emissive.setHex(0x000000);
+                }
+            });
+        }
+
+        function selectPart(part) {
+            selectedPartId = part.id;
+
+            // Update Detail Card UI
+            document.getElementById('part-side-badge').textContent = `Sisi ${part.side}`;
+            document.getElementById('part-number-badge').textContent = `#${String(part.id).padStart(2, '0')}`;
+            document.getElementById('part-title').textContent = part.name;
+            document.getElementById('part-desc').textContent = part.desc;
+
+            // Highlight 3D Mesh
+            clearHighlights();
+            const meshes = highlightableMeshes[part.meshKey] || [];
+            meshes.forEach(m => {
+                if (m.material && m.material.emissive && m !== lcdDisplay) {
+                    m.material.emissive.setHex(0x1d4ed8);
+                }
+            });
+
+            // Update Hotspot Active State
+            hotspotElements.forEach(h => {
+                h.el.classList.toggle('active', h.part.id === part.id);
+            });
+
+            // Update Sidebar List Active State
+            document.querySelectorAll('.part-item-btn').forEach(btn => {
+                const isMatch = Number(btn.dataset.id) === part.id;
+                btn.classList.toggle('bg-blue-600/25', isMatch);
+                btn.classList.toggle('border-blue-500/50', isMatch);
+                btn.classList.toggle('border-transparent', !isMatch);
+            });
+
+            // Smoothly animate camera
+            focusCameraTo(part.camPos, part.target);
+        }
+
+        // Build Hotspot Pins & Sidebar List
+        cameraParts.forEach(part => {
+            // Create 3D Hotspot Pin
+            const pin = document.createElement('button');
+            pin.className = 'hotspot-pin pointer-events-auto';
+            pin.textContent = part.id;
+            pin.title = part.name;
+            pin.addEventListener('click', (e) => {
+                e.stopPropagation();
+                selectPart(part);
+            });
+            hotspotsLayer.appendChild(pin);
+            hotspotElements.push({
+                part,
+                el: pin,
+                vec: new THREE.Vector3(...part.pos)
+            });
+        });
+
+        function renderPartsList() {
+            partsListEl.innerHTML = '';
+            const filtered = currentFilter === 'all'
+                ? cameraParts
+                : cameraParts.filter(p => p.side === currentFilter);
+
+            filtered.forEach(part => {
+                const btn = document.createElement('button');
+                const isActive = part.id === selectedPartId;
+                btn.dataset.id = part.id;
+                btn.className = `part-item-btn w-full text-left px-3 py-2.5 rounded-xl border transition flex items-center gap-3 hover:bg-slate-800/80 ${
+                    isActive ? 'bg-blue-600/25 border-blue-500/50' : 'bg-slate-900/40 border-transparent'
+                }`;
+                btn.innerHTML = `
+                    <span class="w-6 h-6 rounded-full bg-red-600/90 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                        ${part.id}
+                    </span>
+                    <div class="min-w-0 flex-1">
+                        <div class="text-xs font-semibold text-slate-100 truncate">${part.name}</div>
+                        <div class="text-[10px] text-slate-400">Sisi ${part.side}</div>
+                    </div>
+                    <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500 shrink-0"></i>
+                `;
+                btn.addEventListener('click', () => selectPart(part));
+                partsListEl.appendChild(btn);
+            });
+            lucide.createIcons();
+        }
+        renderPartsList();
+
+        // Filter Chips
+        document.querySelectorAll('.filter-chip').forEach(chip => {
+            chip.addEventListener('click', () => {
+                currentFilter = chip.dataset.filter;
+                document.querySelectorAll('.filter-chip').forEach(c => {
+                    c.classList.remove('bg-slate-700', 'text-white', 'font-semibold');
+                    c.classList.add('text-slate-400', 'font-medium');
+                });
+                chip.classList.add('bg-slate-700', 'text-white', 'font-semibold');
+                chip.classList.remove('text-slate-400', 'font-medium');
+                renderPartsList();
+            });
+        });
+
+        // ==========================================
+        // 7. PRESET SUDUT PANDANG & KONTROL UI
+        // ==========================================
+        const viewPresets = {
+            front:  { pos: [0.0, 0.25, 4.3],  target: [0, 0.05, 0.2] },
+            top:    { pos: [0.0, 4.3, 0.6],   target: [0, 0.2, 0.1] },
+            rear:   { pos: [0.0, 0.35, -4.3], target: [0, 0.05, 0.0] },
+            left:   { pos: [4.3, 0.3, 0.15],  target: [0, 0.05, 0.15] },
+            right:  { pos: [-4.3, 0.3, 0.15], target: [0, 0.05, 0.15] },
+            bottom: { pos: [0.0, -4.2, 0.8],  target: [0, -0.1, 0.1] }
+        };
+
+        document.querySelectorAll('.view-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const viewKey = btn.dataset.view;
+                const preset = viewPresets[viewKey];
+                if (!preset) return;
+
+                document.querySelectorAll('.view-btn').forEach(b => {
+                    b.classList.remove('bg-red-600', 'text-white', 'shadow');
+                    b.classList.add('text-slate-300');
+                });
+                btn.classList.add('bg-red-600', 'text-white', 'shadow');
+                btn.classList.remove('text-slate-300');
+
+                focusCameraTo(preset.pos, preset.target);
+            });
+        });
+
+        // Auto Rotate Toggle
+        const autoRotateBtn = document.getElementById('auto-rotate-btn');
+        function updateAutoRotateButtonUI() {
+            if (controls.autoRotate) {
+                autoRotateBtn.classList.add('ring-2', 'ring-emerald-500', 'bg-slate-800');
+            } else {
+                autoRotateBtn.classList.remove('ring-2', 'ring-emerald-500', 'bg-slate-800');
+            }
+        }
+        autoRotateBtn.addEventListener('click', () => {
+            controls.autoRotate = !controls.autoRotate;
+            isAnimatingCamera = false;
+            updateAutoRotateButtonUI();
+        });
+
+        // Toggle Hotspots Visibility
+        const toggleHotspotsBtn = document.getElementById('toggle-hotspots-btn');
+        toggleHotspotsBtn.addEventListener('click', () => {
+            hotspotsVisible = !hotspotsVisible;
+            hotspotsLayer.style.display = hotspotsVisible ? 'block' : 'none';
+            toggleHotspotsBtn.classList.toggle('opacity-50', !hotspotsVisible);
+        });
+
+        // Reset View
+        document.getElementById('reset-view-btn').addEventListener('click', () => {
+            selectedPartId = null;
+            clearHighlights();
+            hotspotElements.forEach(h => h.el.classList.remove('active'));
+            focusCameraTo([1.8, 1.1, 4.2], [0, 0.05, 0.2]);
+        });
+
+        // Mobile Drawer Collapse/Expand
+        const infoDrawer = document.getElementById('info-drawer');
+        const drawerHandle = document.getElementById('drawer-handle');
+        let drawerCollapsed = false;
+        drawerHandle.addEventListener('click', () => {
+            drawerCollapsed = !drawerCollapsed;
+            if (drawerCollapsed) {
+                infoDrawer.style.transform = 'translateY(calc(100% - 44px))';
+            } else {
+                infoDrawer.style.transform = 'translateY(0)';
+            }
+        });
+
+        // Stop auto-camera lerp if user manually drags/zooms
+        controls.addEventListener('start', () => {
+            isAnimatingCamera = false;
+        });
+
+        // ==========================================
+        // 8. UPDATE POSISI HOTSPOT & RENDER LOOP
+        // ==========================================
+        const tempV = new THREE.Vector3();
+        const camDir = new THREE.Vector3();
+        const pointDir = new THREE.Vector3();
+
+        function updateHotspots() {
+            if (!hotspotsVisible) return;
+            const widthHalf = window.innerWidth / 2;
+            const heightHalf = window.innerHeight / 2;
+
+            camera.getWorldDirection(camDir);
+
+            hotspotElements.forEach(item => {
+                tempV.copy(item.vec);
+                tempV.project(camera);
+
+                const x = (tempV.x * widthHalf) + widthHalf;
+                const y = -(tempV.y * heightHalf) + heightHalf;
+
+                item.el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+
+                // Occlusion approximation based on camera vector vs part normal
+                pointDir.copy(item.vec).sub(controls.target).normalize();
+                const toCam = camera.position.clone().sub(item.vec).normalize();
+                const dot = pointDir.dot(toCam);
+
+                if (tempV.z > 1 || dot < -0.15) {
+                    item.el.classList.add('occluded');
+                } else {
+                    item.el.classList.remove('occluded');
+                }
+            });
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (isAnimatingCamera) {
+                camera.position.lerp(targetCamPos, 0.08);
+                controls.target.lerp(targetLookAt, 0.08);
+                if (camera.position.distanceTo(targetCamPos) < 0.02 && controls.target.distanceTo(targetLookAt) < 0.02) {
+                    isAnimatingCamera = false;
+                }
+            }
+
+            controls.update();
+            updateHotspots();
+            renderer.render(scene, camera);
+        }
+
+        // Responsive Resize Handler
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ==========================================
+        // 9. MODAL PERBANDINGAN FOTO ASLI 4 SISI
+        // ==========================================
+        const refModal = document.getElementById('ref-modal');
+        document.getElementById('toggle-ref-modal-btn').addEventListener('click', () => {
+            refModal.classList.remove('hidden');
+            refModal.classList.add('flex');
+            drawReferenceDiagrams();
+        });
+        ['close-ref-modal-btn', 'close-ref-modal-btn-2'].forEach(id => {
+            document.getElementById(id).addEventListener('click', () => {
+                refModal.classList.add('hidden');
+                refModal.classList.remove('flex');
+            });
+        });
+
+        function drawReferenceDiagrams() {
+            // 1. Front View Diagram
+            const cFront = document.getElementById('ref-canvas-front').getContext('2d');
+            cFront.clearRect(0, 0, 380, 270);
+            cFront.fillStyle = '#1e2024';
+            cFront.beginPath(); cFront.roundRect(70, 58, 240, 150, 18); cFront.fill();
+            // Pentaprism
+            cFront.beginPath(); cFront.roundRect(142, 24, 96, 44, 14); cFront.fill();
+            cFront.fillStyle = '#ffffff'; cFront.font = 'bold 16px Georgia'; cFront.textAlign = 'center';
+            cFront.fillText('Canon', 190, 48);
+            // Grip
+            cFront.fillStyle = '#141619'; cFront.beginPath(); cFront.roundRect(72, 64, 58, 142, 14); cFront.fill();
+            // Lens circles
+            cFront.fillStyle = '#0f1115'; cFront.beginPath(); cFront.arc(192, 134, 66, 0, Math.PI * 2); cFront.fill();
+            cFront.strokeStyle = '#94a3b8'; cFront.lineWidth = 2; cFront.stroke();
+            cFront.fillStyle = '#092229'; cFront.beginPath(); cFront.arc(192, 134, 42, 0, Math.PI * 2); cFront.fill();
+            cFront.fillStyle = '#cbd5e1'; cFront.font = 'bold 9px Inter';
+            cFront.fillText('EF-S 18-55mm 1:3.5-5.6 IS II', 192, 82);
+            cFront.fillText('EOS 600D', 284, 102);
+            // Dimension arrows
+            cFront.strokeStyle = '#dc2626'; cFront.fillStyle = '#dc2626'; cFront.lineWidth = 2;
+            cFront.beginPath(); cFront.moveTo(70, 232); cFront.lineTo(310, 232); cFront.stroke();
+            cFront.font = 'bold 12px Inter'; cFront.fillText('133 mm (5.2 in)', 190, 250);
+            cFront.beginPath(); cFront.moveTo(336, 24); cFront.lineTo(336, 208); cFront.stroke();
+            cFront.fillText('100 mm', 355, 118);
+
+            // 2. Right Side Diagram (SD Card Slot)
+            const cRight = document.getElementById('ref-canvas-right').getContext('2d');
+            cRight.clearRect(0, 0, 380, 270);
+            cRight.fillStyle = '#1e2024'; cRight.beginPath(); cRight.roundRect(65, 55, 115, 145, 16); cRight.fill();
+            cRight.beginPath(); cRight.roundRect(95, 32, 105, 35, 12); cRight.fill();
+            // Lens extending right
+            cRight.fillStyle = '#141619'; cRight.fillRect(180, 72, 125, 110);
+            cRight.strokeStyle = '#94a3b8'; cRight.strokeRect(205, 72, 55, 110);
+            // SD Card Door
+            cRight.strokeStyle = '#64748b'; cRight.strokeRect(78, 92, 55, 92);
+            cRight.fillStyle = '#94a3b8'; cRight.font = 'bold 9px Inter'; cRight.textAlign = 'center';
+            cRight.fillText('CARD OPEN', 105, 140);
+            // 70mm dimension
+            cRight.strokeStyle = '#dc2626'; cRight.fillStyle = '#dc2626'; cRight.lineWidth = 2;
+            cRight.beginPath(); cRight.moveTo(65, 226); cRight.lineTo(180, 226); cRight.stroke();
+            cRight.font = 'bold 12px Inter'; cRight.fillText('70 mm (2.8 in)', 122, 246);
+
+            // 3. Rear View Diagram (LCD Av 1/60 F5.6 ISO 200)
+            const cRear = document.getElementById('ref-canvas-rear').getContext('2d');
+            cRear.clearRect(0, 0, 380, 270);
+            cRear.fillStyle = '#1e2024'; cRear.beginPath(); cRear.roundRect(70, 58, 240, 150, 18); cRear.fill();
+            // Viewfinder
+            cRear.fillStyle = '#111317'; cRear.beginPath(); cRear.roundRect(160, 26, 60, 42, 8); cRear.fill();
+            cRear.fillStyle = '#334155'; cRear.fillRect(175, 38, 30, 20);
+            // LCD Frame & Screen
+            cRear.fillStyle = '#090d16'; cRear.fillRect(102, 86, 132, 92);
+            cRear.strokeStyle = '#38bdf8'; cRear.strokeRect(162, 94, 32, 18);
+            cRear.fillStyle = '#ffffff'; cRear.font = 'bold 11px Inter'; cRear.textAlign = 'left';
+            cRear.fillText('Av  1/60  F5.6  ISO 200', 108, 107);
+            cRear.font = '9px monospace'; cRear.fillText('-3..2..1..0..1..2.+3', 108, 126);
+            cRear.fillText('ONE SHOT        ( 878)', 108, 166);
+            // D-Pad
+            cRear.strokeStyle = '#64748b'; cRear.beginPath(); cRear.arc(268, 152, 22, 0, Math.PI * 2); cRear.stroke();
+            cRear.fillStyle = '#cbd5e1'; cRear.font = 'bold 8px Inter'; cRear.textAlign = 'center';
+            cRear.fillText('SET', 268, 155);
+
+            // 4. Left Side Diagram (AF/MF, Stabilizer, MIC/HDMI)
+            const cLeft = document.getElementById('ref-canvas-left').getContext('2d');
+            cLeft.clearRect(0, 0, 380, 270);
+            cLeft.fillStyle = '#1e2024'; cLeft.beginPath(); cLeft.roundRect(200, 55, 115, 145, 16); cLeft.fill();
+            cLeft.beginPath(); cLeft.roundRect(180, 32, 105, 35, 12); cLeft.fill();
+            // Lens extending left
+            cLeft.fillStyle = '#141619'; cLeft.fillRect(75, 72, 125, 110);
+            cLeft.strokeStyle = '#94a3b8'; cLeft.strokeRect(118, 72, 55, 110);
+            // AF/MF & Stabilizer switches
+            cLeft.fillStyle = '#334155'; cLeft.fillRect(175, 92, 22, 42);
+            cLeft.fillStyle = '#ffffff'; cLeft.font = 'bold 7px Inter'; cLeft.textAlign = 'center';
+            cLeft.fillText('AF/MF', 186, 104); cLeft.fillText('IS ON', 186, 126);
+            // Port covers
+            cLeft.strokeStyle = '#64748b'; cLeft.strokeRect(225, 122, 26, 56); cLeft.strokeRect(258, 108, 34, 72);
+            cLeft.fillStyle = '#cbd5e1'; cLeft.fillText('MIC', 238, 154); cLeft.fillText('HDMI', 275, 148);
+        }
+
+        window.onload = function() {
+            animate();
+        };
+    </script>
+</body>
+</html>
